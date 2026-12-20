@@ -1,0 +1,76 @@
+# --- 1. PAKETLER ---
+# mFilter: Hodrick-Prescott (HP) filtresi ile trend/döngü ayrıştırması yapmak için.
+# ggplot2: Sunum kalitesinde çubuk (bar) grafiği çizmek için.
+# scales: Tarih eksenini (2004, 2006, ...) düzenli biçimlendirmek için.
+library(mFilter)
+library(ggplot2)
+library(scales)
+
+# --- 2. VERİ HAZIRLAMA (ÖRNEK SERİ) ---
+# Tekrarlanabilir rastgele sayı üretimi için sabit tohum (gerçek veride gerekmez).
+set.seed(42)
+
+# Çeyreklik tarih dizisi oluşturur (kendi CSV/Excel verini okurken bu kısmı değiştir).
+tarihler <- seq(as.Date("2010-01-01"), as.Date("2024-10-01"), by = "quarter")
+n <- length(tarihler)
+
+# Örnek mevsim etkisinden arındırılmış reel GSYİH serisi üretir.
+gsyih <- exp(10 + 0.01 * (1:n) + 0.025 * sin(2 * pi * (1:n) / 16) + rnorm(n, 0, 0.008))
+
+# Tarih, GSYİH ve pozitif/negatif işaret sütununu tek tabloda toplar.
+df <- data.frame(
+  tarih = tarihler,
+  gsyih = gsyih
+)
+
+# --- 3. HP FİLTRESİ VE ÇIKTI AÇIĞI ---
+# Logaritması alınmış seriye çeyreklik veri için lambda = 1600 ile HP filtresi uygular.
+hp_sonuc <- hpfilter(log(df$gsyih), freq = 1600)
+
+# Döngüsel bileşeni 100 ile çarparak yüzde (%) çıktı açığına çevirir.
+df$cikti_acigi <- as.numeric(hp_sonuc$cycle) * 100
+
+# Çubukları işaretine göre ayırmak için yön etiketi oluşturur.
+df$yon <- ifelse(df$cikti_acigi >= 0, "Pozitif", "Negatif")
+
+# --- 4. SUNUM GRAFİĞİ (GÖRSELDEKİ STİL) ---
+ggplot(df, aes(x = tarih, y = cikti_acigi, fill = yon)) +
+  # Sıfır eksenini belirginleştirmek için kalın siyah kesikli çizgi ekler.
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black", linewidth = 1.1) +
+  # Çıktı açığını çeyreklik dikey çubuklar halinde çizer.
+  geom_col(width = 62, show.legend = FALSE) +
+  # Pozitif değerlere yeşil, negatif değerlere kırmızı renk atar.
+  scale_fill_manual(values = c("Pozitif" = "#2e7d32", "Negatif" = "#c62828")) +
+  # X ekseninde 2 yıllık aralıklarla yıl etiketleri gösterir.
+  scale_x_date(date_breaks = "2 years", date_labels = "%Y") +
+  # Y ekseninde 5 birimlik aralıklarla etiket gösterir (veri aralığına göre ayarlayabilirsin).
+  scale_y_continuous(breaks = seq(-20, 20, by = 5)) +
+  # Başlık, alt başlık ve eksen adlarını tanımlar.
+  labs(
+    title = "Türkiye Çıktı Açığı (R - HP Filtresi, lambda = 1600)",
+    subtitle = "Kaynak: Mevsim Etkisinden Arındırılmış Reel GSYİH (Örnek Seri)",
+    x = "Yıl",
+    y = "Potansiyel GSYİH'ye Göre %"
+  ) +
+  # Beyaz arka plan ve siyah dış çerçeve (panel.border) sağlar.
+  theme_bw(base_size = 13) +
+  theme(
+    # Başlığı ortalar ve kalınlaştırır.
+    plot.title = element_text(face = "bold", size = 18, hjust = 0.5, margin = margin(b = 6)),
+    # Alt başlığı ortalar ve gri tonuna çeker.
+    plot.subtitle = element_text(color = "gray35", size = 11, hjust = 0.5, margin = margin(b = 12)),
+    # Eksen başlıklarını büyütür.
+    axis.title.x = element_text(size = 14, margin = margin(t = 8)),
+    axis.title.y = element_text(size = 14, margin = margin(r = 8)),
+    # Eksen sayılarını okunaklı yapar.
+    axis.text = element_text(size = 12, color = "gray25"),
+    # Görseldeki gibi noktalı gri ızgara çizgileri ekler.
+    panel.grid.major = element_line(color = "gray65", linetype = "dotted", linewidth = 0.8),
+    panel.grid.minor = element_blank(),
+    # Dış çerçeveyi belirginleştirir.
+    panel.border = element_rect(color = "gray30", linewidth = 0.9)
+  )
+
+# --- 5. YÜKSEK ÇÖZÜNÜRLÜKLÜ KAYIT (SUNUM İÇİN) ---
+# Grafiği bozulmadan PNG olarak çalışma klasörüne kaydeder.
+ggsave("cikti_acigi_sunum.png", width = 13, height = 5.5, dpi = 300)
